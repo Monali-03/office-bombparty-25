@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Office BombParty — 25 Player Edition</title>
+<style>
+:root{--bg:#101321;--panel:#1b2034;--panel2:#252c45;--text:#f7f7fb;--muted:#aeb6d0;--pink:#ff5b8a;--yellow:#ffd166;--green:#55d6a5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#252b49,var(--bg) 58%);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{max-width:1050px;margin:auto;padding:28px 18px 50px}.brand{text-align:center;margin-bottom:24px}.brand h1{font-size:clamp(2rem,6vw,3.5rem);margin:0;letter-spacing:-1.5px}.brand h1 span{color:var(--pink)}.brand p{color:var(--muted);margin:6px}
+.panel{background:rgba(27,32,52,.95);border:1px solid #343c5c;border-radius:20px;padding:22px;box-shadow:0 16px 45px #0004;margin:14px 0}
+h2{margin:0 0 14px;font-size:1.3rem}.row{display:flex;gap:10px;flex-wrap:wrap}input{background:#111629;border:1px solid #414a6d;color:white;border-radius:11px;padding:13px 14px;font-size:1rem;min-width:0;flex:1}
+button{border:0;border-radius:11px;padding:13px 18px;font-weight:750;font-size:1rem;cursor:pointer;background:var(--pink);color:#20101a}button.secondary{background:#343d5d;color:white}button:disabled{opacity:.4;cursor:not-allowed}
+.small{color:var(--muted);font-size:.9rem}.hidden{display:none!important}.code{font-weight:900;letter-spacing:5px;color:var(--yellow);font-size:2rem}.share{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gamegrid{display:grid;grid-template-columns:1.4fr .8fr;gap:14px}.arena{text-align:center;min-height:290px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.prompt{font-size:clamp(3rem,10vw,6rem);font-weight:950;color:var(--yellow);letter-spacing:3px;line-height:1.1;text-shadow:0 5px 25px #ffd16644}
+.timer{font-size:2rem;font-weight:900;margin:8px}.bomb{font-size:3rem;animation:pulse 1s infinite alternate}@keyframes pulse{to{transform:scale(1.13)}}
+.status{color:var(--muted);margin:8px}.players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:380px;overflow:auto}
+.player{background:var(--panel2);padding:10px 12px;border-radius:10px;display:flex;justify-content:space-between;gap:8px}.dead{opacity:.38;text-decoration:line-through}.you{outline:1px solid var(--pink)}
+.feed{min-height:48px;color:var(--yellow);font-weight:650}.turnform{display:flex;gap:8px;width:100%;max-width:540px;margin-top:14px}
+footer{text-align:center;color:var(--muted);font-size:.8rem;margin-top:20px}
+@media(max-width:720px){.gamegrid{grid-template-columns:1fr}.players{grid-template-columns:1fr 1fr}.panel{padding:16px}}
+</style></head>
+<body><main>
+<header class="brand"><h1>💣 Office <span>BombParty</span></h1><p>25 colleagues. One room. One ticking bomb. No mercy. 😄</p></header>
+<section id="home" class="panel">
+<h2>Create a room</h2><div class="row"><input id="hostName" maxlength="18" placeholder="Your name"><button id="createBtn">Create room</button></div>
+<p class="small">Or join a colleague's room:</p><div class="row"><input id="joinName" maxlength="18" placeholder="Your name"><input id="roomCode" maxlength="5" placeholder="ROOM CODE" style="max-width:150px;text-transform:uppercase"><button class="secondary" id="joinBtn">Join room</button></div>
+<p class="small">Free to play in a browser. Up to 25 players can join one room. No downloads or accounts.</p>
+</section>
+<section id="lobby" class="panel hidden">
+<div class="share"><div><div class="small">ROOM CODE</div><div id="codeDisplay" class="code"></div></div><div style="flex:1"></div><button class="secondary" id="copyBtn">Copy invite link</button></div>
+<p class="small">Share this link with all colleagues. The host can start when everyone has joined (minimum 2 players).</p>
+<div class="row" style="align-items:center;justify-content:space-between"><h2>Players <span id="count">0</span>/25</h2><button id="startBtn">Start game</button></div>
+<div id="lobbyPlayers" class="players"></div>
+</section>
+<section id="game" class="hidden">
+<div class="gamegrid">
+<div class="panel arena"><div id="bomb" class="bomb">💣</div><div id="prompt" class="prompt">---</div><div id="timer" class="timer">12</div><div id="turnStatus" class="status">Waiting for the next turn…</div>
+<form id="wordForm" class="turnform"><input id="wordInput" maxlength="24" autocomplete="off" placeholder="Type a word…" disabled><button id="submitBtn" disabled>Defuse!</button></form><div id="wordFeedback" class="small"></div></div>
+<div class="panel"><h2>🏆 Players</h2><div id="gamePlayers" class="players"></div></div>
+</div>
+<div class="panel"><h2>📣 Game feed</h2><div id="feed" class="feed">Waiting for the game to begin…</div><div id="winner" style="font-size:1.5rem;font-weight:900;color:var(--yellow)"></div></div>
+</section>
+<div id="error" class="panel hidden" style="border-color:var(--pink);color:#ffb3c8"></div>
+<footer>Office BombParty is an independent fan-made game inspired by word-timer party games.</footer>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket=io();let myId=null,roomCode=null,isHost=false,currentTurn=null,seconds=12;
+const $=id=>document.getElementById(id);
+function show(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id));}
+function error(msg){$("error").textContent=msg;$("error").classList.remove("hidden");}
+function clearError(){$("error").classList.add("hidden");}
+function enterRoom(name,code){clearError();socket.emit("room:join",{name,code});}
+$("createBtn").onclick=()=>{clearError();const n=$("hostName").value.trim();if(!n)return error("Please enter your name.");socket.emit("room:create",n)};
+$("joinBtn").onclick=()=>{const n=$("joinName").value.trim(),c=$("roomCode").value.trim().toUpperCase();if(!n||!c)return error("Enter your name and room code.");enterRoom(n,c)};
+$("roomCode").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase());
+$("startBtn").onclick=()=>socket.emit("game:start");
+$("copyBtn").onclick=async()=>{const url=location.origin+"/?room="+roomCode;try{await navigator.clipboard.writeText(url);$("copyBtn").textContent="Copied!";}catch(e){prompt("Copy this invite link:",url)}};
+$("wordForm").onsubmit=e=>{e.preventDefault();const w=$("wordInput").value.trim();if(w){socket.emit("word:submit",w);$("wordInput").value="";$("wordInput").disabled=true;$("submitBtn").disabled=true}};
+socket.on("connect",()=>{const c=new URLSearchParams(location.search).get("room");if(c){$("roomCode").value=c.toUpperCase();$("joinName").focus();}});
+socket.on("join:success",d=>{myId=d.playerId;roomCode=d.code;history.replaceState(null,"","/?room="+roomCode);$("codeDisplay").textContent=roomCode;isHost=true;clearError();});
+socket.on("join:error",error);
+socket.on("room:update",r=>{
+ roomCode=r.code;$("codeDisplay").textContent=r.code;$("count").textContent=r.players.length;
+ isHost=r.hostId===myId;$("startBtn").classList.toggle("hidden",!isHost||r.status!=="lobby");
+ const render=(target)=>{$(target).innerHTML="";r.players.forEach(p=>{const d=document.createElement("div");d.className="player"+(!p.alive?" dead":"")+(p.id===myId?" you":"");const n=document.createElement("span");n.textContent=p.name+(p.id===myId?" (you)":"");const s=document.createElement("b");s.textContent=p.score+" ⭐";d.append(n,s);$(target).append(d);});};
+ if(r.status==="lobby"){show("lobby");render("lobbyPlayers");}
+ else {show("game");render("gamePlayers");if(r.status==="finished"){$("winner").textContent="🏆 Winner: "+r.winner;$("turnStatus").textContent="Game finished!";$("wordInput").disabled=true;$("submitBtn").disabled=true;}}
+ if(r.currentPlayerId){currentTurn=r.currentPlayerId;$("turnStatus").textContent=currentTurn===myId?"YOUR TURN! Type a word containing the letters above.":"Waiting for "+(r.players.find(p=>p.id===currentTurn)?.name||"player")+"…";setTurnInput(currentTurn===myId);}
+});
+function setTurnInput(enabled){$("wordInput").disabled=!enabled;$("submitBtn").disabled=!enabled;if(enabled)$("wordInput").focus();}
+socket.on("turn:start",d=>{$("prompt").textContent=d.prompt.toUpperCase();$("timer").textContent=d.seconds;$("wordFeedback").textContent="";currentTurn=d.playerId;const mine=d.playerId===myId;$("turnStatus").textContent=mine?"🔥 YOUR TURN! Defuse the bomb!":"Waiting for "+(document.querySelector(".you span")?.textContent||"a colleague")+"…";setTurnInput(mine);});
+socket.on("timer:tick",n=>{$("timer").textContent=n;$("bomb").textContent=n<=4?"💥":"💣";});
+socket.on("word:result",r=>{$("wordFeedback").textContent=r.message;$("wordFeedback").style.color=r.ok?"#55d6a5":"#ff9bb7";if(!r.ok)setTurnInput(true);});
+socket.on("game:message",m=>{$("feed").textContent=m;});
+const params=new URLSearchParams(location.search);if(params.get("room")){$("roomCode").value=params.get("room").toUpperCase();}
+</script></body></html>
